@@ -27,6 +27,9 @@ export function AuthProvider({ children }) {
     setUser(null);
     localStorage.removeItem('token');
     localStorage.removeItem('user');
+    // Also clear the secondary role mirror used by `utils/auth.js` so the
+    // dashboard does not leak a stale "GUEST" role across sessions.
+    localStorage.removeItem('userRole');
   }
 
   const value = { token, user, login, logout, isAuthenticated: !!token };

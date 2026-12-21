@@ -5,7 +5,7 @@ import SummaryCard from './SummaryCard';
 
 const CKPI_LABELS = [
   { key: 'simplification', label: 'Simplification' },
-  { key: 'originality', label: 'Originality' },
+  { key: 'originality', label: 'Creativity' },
   { key: 'feasibility', label: 'Feasibility' },
   { key: 'criticalThinking', label: 'Critical Thinking' },
   { key: 'proactivity', label: 'Proactivity' },

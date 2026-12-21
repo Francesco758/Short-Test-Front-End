@@ -122,7 +122,7 @@ export default function useCompanyData(companyId) {
 
   async function fetchUserReports() {
     try {
-      const reportsData = await api('/api/company/reports/user-reports');
+      const reportsData = await api('/api/company/reports/user-reports?limit=5');
       return reportsData || [];
     } catch (err) {
       console.error('Failed to fetch reports:', err);
@@ -152,6 +152,8 @@ export default function useCompanyData(companyId) {
         matrix: overview.matrix || [], // Full matrix
         totalProblemCount: overview.totalProblemCount || 0,
         totalSolutionCount: overview.totalSolutionCount || 0,
+        problemCategoryCount: overview.problemCategoryCount || 0,
+        solutionCategoryCount: overview.solutionCategoryCount || 0,
         totalReports: overview.totalReports || 0
       };
     } catch (err) {
@@ -164,6 +166,8 @@ export default function useCompanyData(companyId) {
         matrix: [], 
         totalProblemCount: 0,
         totalSolutionCount: 0,
+        problemCategoryCount: 0,
+        solutionCategoryCount: 0,
         totalReports: 0 
       };
     }

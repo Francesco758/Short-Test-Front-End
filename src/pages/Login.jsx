@@ -116,6 +116,8 @@ export default function Login() {
     }
   }
 
+  const showEntryForm = showGuestForm;
+
   return (
     <div className={`min-h-screen flex flex-col ${isLightTheme ? 'bg-white' : 'bg-[#0d1117]'}`}>
       <header className={`flex items-center justify-between px-4 sm:px-6 lg:px-8 py-4 sm:py-5 border-b ${isLightTheme ? 'border-emerald-700' : 'border-gray-800'}`}>
@@ -140,8 +142,8 @@ export default function Login() {
       <main className="flex-1 flex items-start sm:items-center justify-center px-3 sm:px-4 lg:px-6 py-6 sm:py-8 lg:py-12">
         <div className="w-full max-w-2xl mx-auto">
 
-          {showGuestForm ? (
-            /* Guest Login Form */
+          {showEntryForm ? (
+            /* Guest entry form */
             <div className={`border rounded-xl p-4 sm:p-6 md:p-8 lg:p-10 ${isLightTheme ? 'bg-white border-emerald-700' : 'bg-[#161b22] border-gray-800'}`}>
               <button
                 onClick={() => { setShowGuestForm(false); setError(null); }}
@@ -151,61 +153,63 @@ export default function Login() {
                 Back to Sign In
               </button>
 
-              <div className="flex items-center gap-3 mb-4">
-                <FaGlobe className="w-6 h-6 text-[#00d4aa]" />
-                <h2 className={`text-xl sm:text-2xl font-bold ${isLightTheme ? 'text-[#0F172A]' : 'text-white'}`}>
-                  Guest Access
-                </h2>
-              </div>
-              <p className={`text-xs sm:text-sm mb-6 ${isLightTheme ? 'text-gray-500' : 'text-gray-400'}`}>
-                Enter your name and select a company to start testing. No email or password required.
-              </p>
-
-              {error && (
-                <div className="mb-4 sm:mb-6 p-3 sm:p-4 bg-red-900/30 border border-red-800 rounded-lg">
-                  <p className="text-xs sm:text-sm text-red-400">{error}</p>
-                </div>
-              )}
-
-              <form onSubmit={handleGuestLogin}>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 mb-4 sm:mb-6">
-                  <div>
-                    <label className={`block text-xs sm:text-sm mb-2 ${isLightTheme ? 'text-gray-600' : 'text-gray-400'}`}>Your Name</label>
-                    <input
-                      type="text"
-                      value={guestName}
-                      onChange={(e) => setGuestName(e.target.value)}
-                      placeholder="Enter your name"
-                      disabled={guestLoading}
-                      className={`w-full min-h-[44px] border text-sm rounded-lg px-3 sm:px-4 py-2.5 sm:py-3 transition-colors focus:outline-none focus:border-[#00d4aa] focus:ring-1 focus:ring-[#00d4aa] ${isLightTheme ? 'bg-white border-emerald-700 text-[#0F172A] placeholder-gray-400' : 'bg-[#0d1117] border-[#30363d] text-white placeholder-gray-600'}`}
-                    />
+              <>
+                  <div className="flex items-center gap-3 mb-4">
+                    <FaGlobe className="w-6 h-6 text-[#00d4aa]" />
+                    <h2 className={`text-xl sm:text-2xl font-bold ${isLightTheme ? 'text-[#0F172A]' : 'text-white'}`}>
+                      Guest Access
+                    </h2>
                   </div>
-                  <div>
-                    <label className={`block text-xs sm:text-sm mb-2 ${isLightTheme ? 'text-gray-600' : 'text-gray-400'}`}>Company</label>
-                    <select
-                      value={selectedCompanyId}
-                      onChange={(e) => setSelectedCompanyId(e.target.value)}
-                      disabled={guestLoading}
-                      className={`w-full min-h-[44px] border text-sm rounded-lg px-3 sm:px-4 py-2.5 sm:py-3 transition-colors focus:outline-none focus:border-[#00d4aa] focus:ring-1 focus:ring-[#00d4aa] ${isLightTheme ? 'bg-white border-emerald-700 text-[#0F172A]' : 'bg-[#0d1117] border-[#30363d] text-white'}`}
+                  <p className={`text-xs sm:text-sm mb-6 ${isLightTheme ? 'text-gray-500' : 'text-gray-400'}`}>
+                    Enter your name and select a company to start testing. No email or password required.
+                  </p>
+
+                  {error && (
+                    <div className="mb-4 sm:mb-6 p-3 sm:p-4 bg-red-900/30 border border-red-800 rounded-lg">
+                      <p className="text-xs sm:text-sm text-red-400">{error}</p>
+                    </div>
+                  )}
+
+                  <form onSubmit={handleGuestLogin}>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 mb-4 sm:mb-6">
+                      <div>
+                        <label className={`block text-xs sm:text-sm mb-2 ${isLightTheme ? 'text-gray-600' : 'text-gray-400'}`}>Your Name</label>
+                        <input
+                          type="text"
+                          value={guestName}
+                          onChange={(e) => setGuestName(e.target.value)}
+                          placeholder="Enter your name"
+                          disabled={guestLoading}
+                          className={`w-full min-h-[44px] border text-sm rounded-lg px-3 sm:px-4 py-2.5 sm:py-3 transition-colors focus:outline-none focus:border-[#00d4aa] focus:ring-1 focus:ring-[#00d4aa] ${isLightTheme ? 'bg-white border-emerald-700 text-[#0F172A] placeholder-gray-400' : 'bg-[#0d1117] border-[#30363d] text-white placeholder-gray-600'}`}
+                        />
+                      </div>
+                      <div>
+                        <label className={`block text-xs sm:text-sm mb-2 ${isLightTheme ? 'text-gray-600' : 'text-gray-400'}`}>Company</label>
+                        <select
+                          value={selectedCompanyId}
+                          onChange={(e) => setSelectedCompanyId(e.target.value)}
+                          disabled={guestLoading}
+                          className={`w-full min-h-[44px] border text-sm rounded-lg px-3 sm:px-4 py-2.5 sm:py-3 transition-colors focus:outline-none focus:border-[#00d4aa] focus:ring-1 focus:ring-[#00d4aa] ${isLightTheme ? 'bg-white border-emerald-700 text-[#0F172A]' : 'bg-[#0d1117] border-[#30363d] text-white'}`}
+                        >
+                          <option value="">Select a company</option>
+                          {guestCompanies.filter(c => c.name !== 'Adnan').length === 0 && (
+                            <option value="" disabled>No companies available for guest access</option>
+                          )}
+                          {guestCompanies.filter(c => c.name !== 'Adnan').map(c => (
+                            <option key={c.id} value={c.id}>{c.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={guestLoading || !guestName.trim() || !selectedCompanyId}
+                      className="w-full min-h-[44px] bg-[#00d4aa] hover:bg-[#00b894] text-[#0d1117] font-semibold text-xs sm:text-sm uppercase tracking-wide py-2.5 sm:py-3 px-4 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      <option value="">Select a company</option>
-                      {guestCompanies.filter(c => c.name !== 'Adnan').length === 0 && (
-                        <option value="" disabled>No companies available for guest access</option>
-                      )}
-                      {guestCompanies.filter(c => c.name !== 'Adnan').map(c => (
-                        <option key={c.id} value={c.id}>{c.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-                <button
-                  type="submit"
-                  disabled={guestLoading || !guestName.trim() || !selectedCompanyId}
-                  className="w-full min-h-[44px] bg-[#00d4aa] hover:bg-[#00b894] text-[#0d1117] font-semibold text-xs sm:text-sm uppercase tracking-wide py-2.5 sm:py-3 px-4 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {guestLoading ? 'Logging in...' : 'Login as Guest'}
-                </button>
-              </form>
+                      {guestLoading ? 'Logging in...' : 'Login as Guest'}
+                    </button>
+                  </form>
+                </>
             </div>
           ) : (
             /* Regular Login Form */
@@ -280,9 +284,9 @@ export default function Login() {
             </div>
           )}
 
-          {/* Guest Login Button (always visible when NOT in guest form) */}
-          {!showGuestForm && (
-            <div className="mt-4 text-center">
+          {/* Guest entry button (visible when no entry form is open) */}
+          {!showEntryForm && (
+            <div className="mt-4 text-center flex flex-col sm:flex-row items-center justify-center gap-3">
               <button
                 onClick={() => { setShowGuestForm(true); setError(null); }}
                 className="inline-flex items-center gap-2 px-6 py-3 bg-transparent border border-[#00d4aa] text-[#00d4aa] hover:bg-[#00d4aa]/10 rounded-lg text-sm font-semibold transition-colors"
@@ -290,14 +294,11 @@ export default function Login() {
                 <FaGlobe className="w-4 h-4" />
                 Login As Guest
               </button>
-              <p className={`text-xs mt-2 ${isLightTheme ? 'text-gray-400' : 'text-gray-500'}`}>
-                No email or password required. Just pick a name and start.
-              </p>
             </div>
           )}
 
           {/* Links */}
-          {!showGuestForm && (
+          {!showEntryForm && (
             <div className="flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-6 mt-4 sm:mt-6">
               <p className={`text-center text-xs sm:text-sm ${isLightTheme ? 'text-gray-500' : 'text-gray-500'}`}>
                 Don&apos;t have an account?{' '}

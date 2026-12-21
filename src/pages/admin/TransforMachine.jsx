@@ -4,6 +4,8 @@ import { useSidebar } from '../../components/layout/AdminLayout';
 import { api } from "../../utils/api";
 import SuccessNotificationModal from "../../models/SuccessNotificationModal";
 
+const MAX_PROMPT_LENGTH = 10000;
+
 export default function AdminTransforMachinePage() {
   const { toggleSidebar, isLightTheme, toggleTheme } = useSidebar();
 
@@ -228,11 +230,12 @@ export default function AdminTransforMachinePage() {
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
                   rows={12}
+                  maxLength={MAX_PROMPT_LENGTH}
                   className={`w-full p-4 border rounded-lg text-[min(3.5vw,16px)] sm:text-[min(2.5vw,15px)] md:text-[min(1.6vw,14px)] lg:text-[min(0.9vw,14px)] font-mono leading-relaxed focus:outline-none ${themeClasses.inputFocus} ${themeClasses.previewBg}`}
                   placeholder="Enter reasoning instructions for the AI when answering manager queries..."
                 />
                 <div className={`text-[min(3vw,12px)] sm:text-[min(2.2vw,11px)] md:text-[min(1.4vw,11px)] lg:text-[min(0.8vw,11px)] mt-2 ${themeClasses.textSecondary}`}>
-                  Character count: {prompt.length}
+                  Character count: {prompt.length.toLocaleString()} / {MAX_PROMPT_LENGTH.toLocaleString()}
                 </div>
 
                 <div className="mt-6 flex items-center gap-3">

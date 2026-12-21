@@ -67,6 +67,9 @@ export default function AdminTestsPageSimplified() {
   const [showUnassignConfirm, setShowUnassignConfirm] = useState(false);
   const [unassignTarget, setUnassignTarget] = useState(null);
   const [unassignLoading, setUnassignLoading] = useState(false);
+  // Protocol (compiled test plan) preview
+  const [protocolModal, setProtocolModal] = useState({ open: false, loading: false, data: null, error: null, test: null });
+  const [confirmingProtocol, setConfirmingProtocol] = useState(false);
   const [selectedTest, setSelectedTest] = useState(null);
   
   // Success notification state
@@ -88,6 +91,7 @@ export default function AdminTestsPageSimplified() {
   const [testStatus, setTestStatus] = useState("DRAFT");
   const [selectedCompanies, setSelectedCompanies] = useState([]);
   const [selectedTests, setSelectedTests] = useState([]);
+  const [assignToPersonal, setAssignToPersonal] = useState(false);
   const [formLoading, setFormLoading] = useState(false);
 
   useEffect(() => {
@@ -428,11 +432,11 @@ export default function AdminTestsPageSimplified() {
 
   const handleBulkAssignTests = async (e) => {
     e.preventDefault();
-    if (selectedTests.length === 0 || selectedCompanies.length === 0) {
+    if (selectedTests.length === 0 || (selectedCompanies.length === 0 && !assignToPersonal)) {
       setSuccessNotification({
         isOpen: true,
         title: "Selection Required",
-        message: "Please select at least one test and one company",
+        message: "Please select at least one test and one organization (or Assign Personal)",
         type: "warning"
       });
       return;
@@ -444,11 +448,13 @@ export default function AdminTestsPageSimplified() {
         body: JSON.stringify({
           testIds: selectedTests,
           companyIds: selectedCompanies,
+          assignToPersonal,
         }),
       });
       await fetchTests();
       setSelectedTests([]);
       setSelectedCompanies([]);
+      setAssignToPersonal(false);
       setShowBulkAssignModal(false);
       setSuccessNotification({
         isOpen: true,
@@ -475,6 +481,26 @@ export default function AdminTestsPageSimplified() {
     setSystemPrompt(test.systemPrompt || "");
     setTestStatus(test.status || "DRAFT");
     setShowEditModal(true);
+  };
+
+  const openProtocolModal = async (test) => {
+    setProtocolModal({ open: true, loading: true, data: null, error: null, test });
+    try {
+      const data = await api(`/api/admin/tests/${test.id}/protocol`);
+      setProtocolModal({ open: true, loading: false, data, error: null, test });
+    } catch (err) {
+      setProtocolModal({ open: true, loading: false, data: null, error: err?.error || err?.message || "Failed to load protocol", test });
+    }
+  };
+
+  const reloadProtocol = async (test) => {
+    if (!test) return;
+    try {
+      const data = await api(`/api/admin/tests/${test.id}/protocol`);
+      setProtocolModal((prev) => ({ ...prev, data, error: null }));
+    } catch (err) {
+      setProtocolModal((prev) => ({ ...prev, error: err?.error || err?.message || "Failed to load protocol" }));
+    }
   };
 
   const openAssignModal = (test) => {
@@ -568,6 +594,7 @@ export default function AdminTestsPageSimplified() {
   const openBulkAssignModal = () => {
     setSelectedTests([]);
     setSelectedCompanies([]);
+    setAssignToPersonal(false);
     setShowBulkAssignModal(true);
   };
 
@@ -770,6 +797,7 @@ Begin by introducing yourself and the assessment, then start the conversation na
               isLightTheme={isLightTheme}
               onAssign={() => openAssignModal(customTest)}
               onUnassign={() => openUnassignModal(customTest)}
+              onProtocol={() => openProtocolModal(customTest)}
               onEdit={() => {
                 setSelectedTest(customTest);
                 setTestTitle(customTest.title || "");
@@ -837,6 +865,7 @@ Begin by introducing yourself and the assessment, then start the conversation na
                   isLightTheme={isLightTheme}
                   onAssign={() => openAssignModal(test)}
                   onUnassign={() => openUnassignModal(test)}
+                  onProtocol={() => openProtocolModal(test)}
                   onEdit={() => openEditModal(test)}
                   onDelete={() => showDeleteTestConfirmation(test.id)}
                 />
@@ -863,6 +892,51 @@ Begin by introducing yourself and the assessment, then start the conversation na
           formLoading={formLoading}
           isLightTheme={isLightTheme}
         />
+      )}
+
+      {/* Protocol Preview Modal — the compiled sequence the runtime enforces */}
+      {protocolModal.open && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setProtocolModal((p) => ({ ...p, open: false }))}
+        >
+          <div
+            className={`w-full max-w-3xl max-h-[85vh] overflow-y-auto rounded-xl border p-5 ${themeClasses.modalBg} ${themeClasses.modalBorder}`}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 mb-3">
+              <div>
+                <h3 className={`text-lg font-semibold ${themeClasses.text}`}>Compiled test sequence</h3>
+                <p className={`text-sm ${themeClasses.textMuted}`}>{protocolModal.test?.title}</p>
+              </div>
+              <button
+                onClick={() => setProtocolModal((p) => ({ ...p, open: false }))}
+                className={`px-2 py-1 rounded ${themeClasses.textMuted}`}
+              >
+                ✕
+              </button>
+            </div>
+
+            {protocolModal.loading && (
+              <div className={`py-10 text-center text-sm ${themeClasses.textMuted}`}>Compiling protocol…</div>
+            )}
+            {protocolModal.error && (
+              <div className="mb-3 text-sm text-red-500">{protocolModal.error}</div>
+            )}
+
+            {protocolModal.data && (
+              <ProtocolEditor
+                data={protocolModal.data}
+                test={protocolModal.test}
+                themeClasses={themeClasses}
+                isLightTheme={isLightTheme}
+                onClose={() => setProtocolModal((p) => ({ ...p, open: false }))}
+                onReload={() => reloadProtocol(protocolModal.test)}
+                onToast={setSuccessNotification}
+              />
+            )}
+          </div>
+        </div>
       )}
 
       {/* Edit Modal */}
@@ -905,6 +979,8 @@ Begin by introducing yourself and the assessment, then start the conversation na
           companies={companies}
           selectedTests={selectedTests}
           selectedCompanies={selectedCompanies}
+          assignToPersonal={assignToPersonal}
+          onTogglePersonal={() => setAssignToPersonal(v => !v)}
           onToggleTest={toggleTestSelection}
           onToggleCompany={toggleCompanySelection}
           onSelectAllTests={selectAllTests}
@@ -1072,7 +1148,7 @@ function StatsCard({ title, value, isLightTheme }) {
   );
 }
 
-function TestCard({ test, iconTone = 'green', isLightTheme, onAssign, onUnassign, onEdit, onDelete }) {
+function TestCard({ test, iconTone = 'green', isLightTheme, onAssign, onUnassign, onEdit, onDelete, onProtocol }) {
   const [showPreview, setShowPreview] = useState(false);
 
   const iconClassName =
@@ -1165,6 +1241,13 @@ function TestCard({ test, iconTone = 'green', isLightTheme, onAssign, onUnassign
           >
             <FaClipboardList className="w-3 h-3 lg:w-[min(0.7vw,14px)] lg:h-[min(0.7vw,14px)]" />
             Unassign
+          </button>
+          <button
+            onClick={onProtocol}
+            className={`px-3 py-1.5 rounded-lg text-[min(3.5vw,14px)] sm:text-[min(2.5vw,13px)] md:text-[min(1.6vw,12px)] lg:text-[min(0.8vw,11px)] transition-colors ${tc.buttonPurple}`}
+            title="Preview the compiled test sequence"
+          >
+            Sequence
           </button>
           <button
             onClick={onEdit}
@@ -1304,9 +1387,9 @@ function TestFormModal({
                 <li>Use <strong>0–100</strong> scale for all scores (not 1–5)</li>
                 <li>Return <strong>all required JSON fields</strong> (6 scores + 14 analysis fields)</li>
                 <li>The backend only validates, averages scores, and generates the report — all scoring logic must be in your prompt</li>
-                <li><strong>Auto-complete trigger (critical):</strong> Instruct the AI to end the visible closure with these exact sentences (case-insensitive match):<br/>
+                <li><strong>Auto-complete (critical):</strong> The AI ends the assessment through the <code>finish_assessment</code> tool's two-step protocol: it first <em>requests</em> completion, then must verify a closure checklist against the conversation and only <em>confirm</em> with concrete evidence that every closure condition in your prompt was satisfied by the participant's own answers. Your exact closing sentences still act as a text fallback (case-insensitive match):<br/>
                   <code>"You have completed the shorTest. Your results have been recorded. This test is now complete."</code><br/>
-                  The system looks for phrases <code>"your results have been recorded"</code> and <code>"this test is now complete"</code> to auto-close. If missing, the test will hang forever and no report button will appear.</li>
+                  The fallback phrases <code>"your results have been recorded"</code> and <code>"this test is now complete"</code> only count when the reply does not end in a question. Write your CLOSURE section so both paths agree: completion must happen only after all required answers are collected.</li>
                 <li><strong>JSON template — use empty/null values only:</strong> The JSON block at the end of your prompt must use <code>""</code> (empty string) or <code>null</code> for all text fields. <strong>Never use example values</strong> like <code>"Problem Identification"</code>, <code>"Solution Direction"</code>, <code>"Not Applicable"</code>, or <code>"BUSINESS_PROBLEM"</code> — GPT copies them verbatim into real evaluations, causing fake problems/solutions to appear in the dashboard. The template should show <em>structure</em>, not <em>content</em>.</li>
               </ul>
             </div>
@@ -1421,6 +1504,8 @@ function BulkAssignModal({
   companies,
   selectedTests,
   selectedCompanies,
+  assignToPersonal,
+  onTogglePersonal,
   onToggleTest,
   onToggleCompany,
   onSelectAllTests,
@@ -1487,7 +1572,7 @@ function BulkAssignModal({
 
             <div>
               <div className="flex items-center justify-between mb-2">
-                <h4 className={`font-medium ${tc.text}`}>Select Companies</h4>
+                <h4 className={`font-medium ${tc.text}`}>Assign Organization</h4>
                 <button
                   type="button"
                   onClick={onSelectAllCompanies}
@@ -1512,6 +1597,18 @@ function BulkAssignModal({
                   </label>
                 ))}
               </div>
+              <label className={`flex items-start gap-2 mt-3 p-3 rounded-lg border cursor-pointer ${tc.listBg}`}>
+                <input
+                  type="checkbox"
+                  checked={!!assignToPersonal}
+                  onChange={onTogglePersonal}
+                  className={`mt-0.5 rounded text-emerald-500 focus:ring-emerald-500/50 ${tc.checkbox}`}
+                />
+                <span className={`text-[min(3.5vw,15px)] sm:text-[min(2.5vw,14px)] md:text-[min(1.6vw,13px)] lg:text-[min(0.9vw,13px)] ${tc.text}`}>
+                  <span className="font-semibold">Assign Personal</span>
+                  <span className={`block ${tc.textMuted}`}>Includes every individual profile (people without an organization).</span>
+                </span>
+              </label>
             </div>
           </div>
 
@@ -1526,17 +1623,271 @@ function BulkAssignModal({
             <button
               type="submit"
               disabled={
-                formLoading || selectedTests.length === 0 || selectedCompanies.length === 0
+                formLoading || selectedTests.length === 0 || (selectedCompanies.length === 0 && !assignToPersonal)
               }
               className={`px-4 py-2 rounded-xl text-[min(3.5vw,14px)] sm:text-[min(2.5vw,13px)] md:text-[min(1.6vw,12px)] lg:text-[min(0.9vw,12px)] font-black uppercase tracking-widest transition-colors disabled:opacity-50 ${tc.buttonSuccess}`}
             >
               {formLoading
                 ? "Assigning..."
-                : `Bulk Assign (${selectedTests.length} × ${selectedCompanies.length})`}
+                : assignToPersonal
+                  ? `Bulk Assign (${selectedTests.length} × ${selectedCompanies.length + 1})`
+                  : `Bulk Assign (${selectedTests.length} × ${selectedCompanies.length})`}
             </button>
           </div>
         </form>
       </div>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * ProtocolEditor — review, edit, compile and confirm the test plan.
+ * The approved plan is what the runtime executes.
+ * ------------------------------------------------------------------ */
+function ProtocolEditor({ data, test, themeClasses: tc, isLightTheme, onClose, onReload, onToast }) {
+  const clone = (o) => JSON.parse(JSON.stringify(o || {}));
+  const [draft, setDraft] = useState(() => clone(data.plan));
+  const [saving, setSaving] = useState(false);
+  const [compiling, setCompiling] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [error, setError] = useState(null);
+  const [jsonMode, setJsonMode] = useState(false);
+  const [jsonText, setJsonText] = useState("");
+
+  useEffect(() => {
+    setDraft(clone(data.plan));
+    setError(null);
+    setJsonMode(false);
+  }, [data]);
+
+  const validation = data.validation || (data.plan && data.plan.validation) || { ok: true, errors: [], warnings: [] };
+  const approved = !!data.approved;
+  const source = data.source || (data.meta && data.meta.source) || "heuristic";
+  const dirty = JSON.stringify(draft) !== JSON.stringify(data.plan || {});
+  const busy = saving || compiling || confirming;
+
+  const setStage = (i, patch) => setDraft((d) => {
+    const stages = [...(d.stages || [])];
+    if (!stages[i]) return d;
+    stages[i] = { ...stages[i], ...patch };
+    return { ...d, stages };
+  });
+  const moveStage = (i, dir) => setDraft((d) => {
+    const stages = [...(d.stages || [])];
+    const j = i + dir;
+    if (j < 0 || j >= stages.length) return d;
+    const t = stages[i]; stages[i] = stages[j]; stages[j] = t;
+    return { ...d, stages };
+  });
+  const removeStage = (i) => setDraft((d) => ({ ...d, stages: (d.stages || []).filter((_, k) => k !== i) }));
+  const addStage = (kind) => setDraft((d) => {
+    const stages = [...(d.stages || [])];
+    const stage = {
+      kind, question: "", objective: "", prose: kind !== "completion",
+      optional: false, conditional: false, condition: "", templateKey: null, subQuestions: []
+    };
+    const completionIdx = stages.findIndex((s) => s.kind === "completion");
+    if (completionIdx >= 0) stages.splice(completionIdx, 0, stage); else stages.push(stage);
+    return { ...d, stages };
+  });
+
+  const save = async () => {
+    setSaving(true); setError(null);
+    try {
+      await api(`/api/admin/tests/${test.id}/protocol`, { method: "PUT", body: JSON.stringify({ plan: draft }) });
+      await onReload();
+      onToast && onToast({ isOpen: true, title: "Plan saved", message: "Review the updated plan, then confirm it." });
+    } catch (err) {
+      setError(err?.error || err?.message || "Failed to save plan");
+    } finally { setSaving(false); }
+  };
+
+  const compileWithAI = async () => {
+    setCompiling(true); setError(null);
+    try {
+      const res = await api(`/api/admin/tests/${test.id}/protocol/compile`, { method: "POST", body: JSON.stringify({ useAI: true }) });
+      await onReload();
+      onToast && onToast({
+        isOpen: true,
+        title: res?.source === "ai" ? "Plan drafted by AI" : "Plan compiled (rule-based)",
+        message: "Review the plan, edit if needed, then confirm."
+      });
+    } catch (err) {
+      setError(err?.error || err?.message || "Failed to compile plan");
+    } finally { setCompiling(false); }
+  };
+
+  const confirm = async () => {
+    setConfirming(true); setError(null);
+    try {
+      if (dirty) {
+        await api(`/api/admin/tests/${test.id}/protocol`, { method: "PUT", body: JSON.stringify({ plan: draft }) });
+      }
+      await api(`/api/admin/tests/${test.id}/protocol/confirm`, { method: "POST" });
+      await onReload();
+      onToast && onToast({ isOpen: true, title: "Protocol confirmed", message: "The test will follow this exact sequence." });
+    } catch (err) {
+      setError(err?.error || err?.message || "Failed to confirm protocol");
+    } finally { setConfirming(false); }
+  };
+
+  const openJson = () => { setJsonText(JSON.stringify(draft, null, 2)); setJsonMode(true); };
+  const applyJson = () => {
+    try { setDraft(JSON.parse(jsonText)); setJsonMode(false); setError(null); }
+    catch (e) { setError("Invalid JSON: " + e.message); }
+  };
+
+  const inputCls = `w-full rounded-lg border px-2.5 py-1.5 text-sm ${tc.input}`;
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2 mb-4 text-[11px]">
+        <span className={`px-2 py-0.5 rounded-full border ${tc.textMuted}`}>web budget: {draft.webBudget ?? 0}</span>
+        <span className={`px-2 py-0.5 rounded-full border ${tc.textMuted}`}>image budget: {draft.imageBudget ?? 0}</span>
+        <span className={`px-2 py-0.5 rounded-full border ${tc.textMuted}`}>min answers: {draft.minAnswers ?? 0}</span>
+        <span className={`px-2 py-0.5 rounded-full border ${tc.textMuted}`}>source: {source}</span>
+        {dirty && <span className="px-2 py-0.5 rounded-full border border-blue-500/40 text-blue-500 font-semibold">unsaved changes</span>}
+        <span className={`px-2 py-0.5 rounded-full border font-semibold ${approved ? "text-emerald-500 border-emerald-500/40" : "text-yellow-500 border-yellow-500/40"}`}>
+          {approved ? "Confirmed" : "Not confirmed"}
+        </span>
+      </div>
+
+      {error && <div className="mb-3 text-sm text-red-500">{error}</div>}
+
+      {jsonMode ? (
+        <div className="space-y-2">
+          <textarea
+            value={jsonText}
+            onChange={(e) => setJsonText(e.target.value)}
+            spellCheck={false}
+            className={`${inputCls} font-mono text-xs h-[45vh]`}
+          />
+          <div className="flex gap-2 justify-end">
+            <button onClick={() => setJsonMode(false)} className={`px-3 py-1.5 rounded-lg text-sm ${tc.buttonSecondary}`}>Cancel</button>
+            <button onClick={applyJson} className={`px-3 py-1.5 rounded-lg text-sm ${tc.buttonSecondary}`}>Apply JSON</button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">
+            <label className="text-xs">
+              <span className={tc.textMuted}>Opening line</span>
+              <textarea
+                value={draft.opening || ""}
+                onChange={(e) => setDraft((d) => ({ ...d, opening: e.target.value }))}
+                className={`${inputCls} mt-1 h-20`}
+              />
+            </label>
+            <label className="text-xs">
+              <span className={tc.textMuted}>Closing formula</span>
+              <textarea
+                value={draft.closingFormula || ""}
+                onChange={(e) => setDraft((d) => ({ ...d, closingFormula: e.target.value }))}
+                className={`${inputCls} mt-1 h-20`}
+              />
+            </label>
+          </div>
+
+          <ol className="space-y-2">
+            {(draft.stages || []).map((s, i) => (
+              <li key={i} className={`rounded-lg border p-2.5 ${tc.input}`}>
+                <div className="flex flex-wrap items-center gap-2 text-[10px] uppercase tracking-wider opacity-80">
+                  <span>{i + 1}</span>
+                  <select
+                    value={s.kind || "question"}
+                    onChange={(e) => setStage(i, { kind: e.target.value })}
+                    className={`rounded border px-1.5 py-0.5 text-[11px] normal-case ${tc.input}`}
+                  >
+                    <option value="question">question</option>
+                    <option value="web">web</option>
+                    <option value="image">image</option>
+                    <option value="completion">completion</option>
+                  </select>
+                  <label className="flex items-center gap-1 normal-case">
+                    <input type="checkbox" checked={!!s.optional} onChange={(e) => setStage(i, { optional: e.target.checked })} /> optional
+                  </label>
+                  <label className="flex items-center gap-1 normal-case">
+                    <input type="checkbox" checked={!!s.conditional} onChange={(e) => setStage(i, { conditional: e.target.checked })} /> conditional
+                  </label>
+                  <label className="flex items-center gap-1 normal-case">
+                    <input type="checkbox" checked={!!s.prose} onChange={(e) => setStage(i, { prose: e.target.checked })} /> prose
+                  </label>
+                  <div className="ml-auto flex gap-1">
+                    <button type="button" onClick={() => moveStage(i, -1)} disabled={i === 0} className={`px-1.5 rounded ${tc.buttonSecondary} disabled:opacity-30`}>↑</button>
+                    <button type="button" onClick={() => moveStage(i, 1)} disabled={i === (draft.stages || []).length - 1} className={`px-1.5 rounded ${tc.buttonSecondary} disabled:opacity-30`}>↓</button>
+                    <button type="button" onClick={() => removeStage(i)} className={`px-1.5 rounded ${tc.buttonSecondary}`}>✕</button>
+                  </div>
+                </div>
+                {s.kind !== "completion" && (
+                  <div className="mt-2 space-y-1.5">
+                    <textarea
+                      value={s.question || ""}
+                      onChange={(e) => setStage(i, { question: e.target.value })}
+                      placeholder="Participant-facing question"
+                      className={`${inputCls} h-16`}
+                    />
+                    <input
+                      value={s.objective || ""}
+                      onChange={(e) => setStage(i, { objective: e.target.value })}
+                      placeholder="Objective: what the participant must achieve here"
+                      className={inputCls}
+                    />
+                    {s.conditional && (
+                      <input
+                        value={s.condition || ""}
+                        onChange={(e) => setStage(i, { condition: e.target.value })}
+                        placeholder="Condition: when this step applies"
+                        className={inputCls}
+                      />
+                    )}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ol>
+
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" onClick={() => addStage("question")} className={`px-2.5 py-1 rounded-lg text-xs ${tc.buttonSecondary}`}>+ Question</button>
+            <button type="button" onClick={() => addStage("web")} className={`px-2.5 py-1 rounded-lg text-xs ${tc.buttonSecondary}`}>+ Web</button>
+            <button type="button" onClick={() => addStage("image")} className={`px-2.5 py-1 rounded-lg text-xs ${tc.buttonSecondary}`}>+ Image</button>
+            <button type="button" onClick={openJson} className={`px-2.5 py-1 rounded-lg text-xs ${tc.buttonSecondary}`}>Edit JSON</button>
+          </div>
+
+          {validation.errors?.length > 0 && (
+            <div className="mt-4 rounded-lg border border-red-500/40 p-3">
+              <p className="text-xs font-semibold text-red-500">Errors (fix before confirming)</p>
+              <ul className="mt-1 list-disc list-inside text-xs text-red-400">
+                {validation.errors.map((e, idx) => <li key={idx}>{e}</li>)}
+              </ul>
+            </div>
+          )}
+          {validation.warnings?.length > 0 && (
+            <div className="mt-4 rounded-lg border border-yellow-500/40 p-3">
+              <p className="text-xs font-semibold text-yellow-500">Warnings</p>
+              <ul className="mt-1 list-disc list-inside text-xs text-yellow-500/90">
+                {validation.warnings.map((w, idx) => <li key={idx}>{w}</li>)}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+
+      <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+        <button onClick={onClose} className={`px-3 py-1.5 rounded-lg text-sm ${tc.buttonSecondary}`}>Close</button>
+        <button onClick={compileWithAI} disabled={busy} className={`px-3 py-1.5 rounded-lg text-sm disabled:opacity-50 ${tc.buttonSecondary}`}>
+          {compiling ? "Compiling…" : "Compile with AI"}
+        </button>
+        <button onClick={save} disabled={busy || !dirty} className={`px-3 py-1.5 rounded-lg text-sm disabled:opacity-50 ${tc.buttonSecondary}`}>
+          {saving ? "Saving…" : "Save draft"}
+        </button>
+        <button
+          onClick={confirm}
+          disabled={busy || (!validation.ok && !dirty)}
+          className={`px-3 py-1.5 rounded-lg text-sm disabled:opacity-50 ${tc.buttonSuccess}`}
+        >
+          {confirming ? "Confirming…" : approved && !dirty ? "Confirmed" : "Confirm protocol"}
+        </button>
+      </div>
+    </>
   );
 }

@@ -37,7 +37,7 @@ export default function KPIDetailsModal({ isOpen, onClose, title = "Change KPI D
 
   const rows = [
     { key: 'criticalThinking', label: 'Critical Thinking', value: averages.criticalThinking },
-    { key: 'originality', label: 'Creative Thinking', value: averages.originality },
+    { key: 'originality', label: 'Creativity', value: averages.originality },
     { key: 'feasibility', label: 'Feasibility', value: averages.feasibility },
     { key: 'simplification', label: 'Simplification', value: averages.simplification },
     { key: 'proactivity', label: 'Proactivity', value: averages.proactivity },

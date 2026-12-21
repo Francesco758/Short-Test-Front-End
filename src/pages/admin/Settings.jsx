@@ -403,7 +403,7 @@ export default function AdminSettingsPage() {
                       value={openAiModel}
                       onChange={(e) => setOpenAiModel(e.target.value)}
                       className={`w-full rounded-lg border px-4 py-3 text-[min(3.5vw,16px)] sm:text-[min(2.5vw,15px)] md:text-[min(1.6vw,14px)] lg:text-[min(0.9vw,14px)] focus:outline-none ${themeClasses.input} ${themeClasses.inputFocus}`}
-                      placeholder="e.g., gpt-4o-mini"
+                      placeholder="e.g., gpt-6-luna"
                     />
                   </div>
                 </div>

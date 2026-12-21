@@ -22,7 +22,7 @@ import {
 
 const CKPI_LABELS = {
   simplification: 'Simplification',
-  originality: 'Originality',
+  originality: 'Creativity',
   feasibility: 'Feasibility',
   criticalThinking: 'Critical Thinking',
   proactivity: 'Proactivity',
@@ -102,7 +102,7 @@ export default function ReportsModal({ isOpen, onClose, userId, userName, theme 
       setError(null);
       
       const [userReports, gs] = await Promise.all([
-        api('/api/company/reports/user-reports'),
+        api(`/api/company/reports/user-reports?userId=${userId}`),
         userId ? api(`/api/company/reports/user/${userId}/global-summary`) : Promise.resolve({ summary: null })
       ]);
       setGlobalSummary(gs?.summary || null);

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useContext } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import ChatErrorBoundary from '../components/common/ChatErrorBoundary';
 import SuccessNotificationModal from "../models/SuccessNotificationModal";
 import TestSubmitModal from "../models/TestSubmitModal";
 import { 
@@ -16,7 +17,7 @@ import {
   FaClock,
   FaClipboardCheck,
   FaMagic,
-  FaChartLine
+  FaChevronDown
 } from 'react-icons/fa';
 import { api } from '../utils/api';
 import { AuthContext } from '../context/AuthContext';
@@ -27,8 +28,9 @@ import StartShortTestModal from '../components/user/StartShortTestModal';
 
 export default function TestFlowDynamic() {
   const navigate = useNavigate();
-  const { user } = useContext(AuthContext);
+  const { user, logout } = useContext(AuthContext);
   const userName = user?.name || '';
+  const isPersonal = !!user?.personal;
   const [assignedTests, setAssignedTests] = useState([]);
   const [allTests, setAllTests] = useState([]);
   const [selectedTest, setSelectedTest] = useState(null);
@@ -49,6 +51,9 @@ export default function TestFlowDynamic() {
   const [ckpiMetrics, setCkpiMetrics] = useState(null);
   const [teamProblems, setTeamProblems] = useState([]);
   const [teamSolutions, setTeamSolutions] = useState([]);
+  const [problemSearch, setProblemSearch] = useState('');
+  const [solutionSearch, setSolutionSearch] = useState('');
+  const [teamSearchLoading, setTeamSearchLoading] = useState(false);
   const [teamActionLoading, setTeamActionLoading] = useState(false);
   const [likeLoading, setLikeLoading] = useState({});
   const [briefType, setBriefType] = useState(null);
@@ -84,6 +89,14 @@ export default function TestFlowDynamic() {
   };
   const isLightTheme = theme === 'light';
 
+  // UI copy follows the language the tutor is actually speaking, so an Italian
+  // assessment never shows English chrome (the composer placeholder was the
+  // visible offender).
+  const conversationLang = detectUiLang(
+    messages.filter(m => m.role === 'assistant').map(m => String(m.content || '')).join(' ')
+  );
+  const uiCopy = COMPOSER_UI[conversationLang] || COMPOSER_UI.en;
+
   const goToDashboard = async () => {
     setSelectedTest(null);
     setReportReady(false);
@@ -93,13 +106,19 @@ export default function TestFlowDynamic() {
     setTypingStates({});
     setBriefType(null);
     window.scrollTo(0, 0);
+    // Refresh immediately so the CKPI card and assigned-tests list reflect the
+    // just-generated report right away (previously a 2.5s setTimeout made the
+    // dashboard look stale after every completion). A short follow-up refresh
+    // catches any last-mile persistence lag.
+    fetchAssignedTests();
+    fetchCKPIMetrics();
+    fetchTeamProblems();
+    fetchTeamSolutions();
+    fetchAvailableShorTests();
     setTimeout(() => {
       fetchAssignedTests();
       fetchCKPIMetrics();
-      fetchTeamProblems();
-      fetchTeamSolutions();
-      fetchAvailableShorTests();
-    }, 2500);
+    }, 800);
   };
 
   useEffect(() => {
@@ -121,23 +140,48 @@ export default function TestFlowDynamic() {
     }
   };
 
-  const fetchTeamProblems = async () => {
+  const fetchTeamProblems = async (search = '') => {
     try {
-      const data = await api('/api/team/problems');
+      const q = String(search || '').trim();
+      const data = await api(`/api/team/problems${q ? `?search=${encodeURIComponent(q)}` : ''}`);
       setTeamProblems(data || []);
     } catch (err) {
       console.error('Failed to fetch team problems:', err);
     }
   };
 
-  const fetchTeamSolutions = async () => {
+  const fetchTeamSolutions = async (search = '') => {
     try {
-      const data = await api('/api/team/solutions');
+      const q = String(search || '').trim();
+      const data = await api(`/api/team/solutions${q ? `?search=${encodeURIComponent(q)}` : ''}`);
       setTeamSolutions(data || []);
     } catch (err) {
       console.error('Failed to fetch team solutions:', err);
     }
   };
+
+  // Debounced server-side search for the Join a Problem / Improve a Solution
+  // boxes. Personal (individual) profiles search the global Observatory set;
+  // company users stay scoped to their company (handled by the backend).
+  useEffect(() => {
+    const q = problemSearch.trim();
+    const t = setTimeout(async () => {
+      setTeamSearchLoading(true);
+      await fetchTeamProblems(q);
+      setTeamSearchLoading(false);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [problemSearch]);
+
+  useEffect(() => {
+    const q = solutionSearch.trim();
+    const t = setTimeout(async () => {
+      setTeamSearchLoading(true);
+      await fetchTeamSolutions(q);
+      setTeamSearchLoading(false);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [solutionSearch]);
 
   const handleLike = async (solutionId) => {
     try {
@@ -417,6 +461,10 @@ export default function TestFlowDynamic() {
 
     const message = userInput.trim();
     setUserInput('');
+    // Finish any reply still typewriting so the transcript is stable while the
+    // next turn is in flight (previously a second bubble could animate on top
+    // of an unfinished one).
+    setTypingStates({});
 
     // Add user message to UI immediately
     const userMessage = {
@@ -442,23 +490,28 @@ export default function TestFlowDynamic() {
         })
       });
 
-      // Check if test should be completed BEFORE adding AI message to UI
-      const completionKeywords = [
-        'assessment is now complete', 'completed the assessment', 'finished the assessment',
-        'end of the assessment', 'assessment is complete', 'concluded the assessment',
-        'generating your report', 'generated your report', 'here is your report',
-        'here is your final evaluation', 'your test is complete', 'this test is now complete',
-        'you have completed the', 'your results have been recorded', 'shortest is now complete',
-        'test is now complete', 'the assessment is finished'
-      ];
-      const hasCompletionPhrase = result.gptResponse && completionKeywords.some(k =>
-        result.gptResponse.toLowerCase().includes(k)
-      );
-
-      if (result.suggestedCompletion || result.isCompleted || hasCompletionPhrase) {
-        setTestCompleted(true);
-        setShowCompletionBanner(true);
-        await completeTest();
+      // The server is the single authority on completion: it runs the same
+      // protocol gate for every path (finish_assessment, text fallback, /complete).
+      // The FE must not re-infer "complete" from reply wording, otherwise a
+      // closing phrase on a turn the server refused would strand the participant
+      // in the completed UI with an un-generatable report.
+      if (result.suggestedCompletion || result.isCompleted) {
+        // Surface the assistant's final reply (closing note, visual, summary)
+        // before switching to the completion state, so content generated in
+        // the last turn never becomes invisible to the participant.
+        if (result.gptResponse || (result.components && Object.keys(result.components).length > 0)) {
+          setMessages(prev => {
+            const next = [...prev, {
+              role: 'assistant',
+              content: result.gptResponse || '',
+              timestamp: new Date(),
+              components: result.components || null
+            }];
+            messageIndexRef.current = next.length;
+            return next;
+          });
+        }
+        enterCompletedState(result);
       } else {
         // Only show AI response if test is NOT completing
         if (result.gptResponse || (result.components && Object.keys(result.components).length > 0)) {
@@ -496,15 +549,114 @@ export default function TestFlowDynamic() {
 
     } catch (err) {
       console.error('Failed to send message:', err);
-      setError(err?.error || err?.message || 'Failed to send message');
-      // Keep user message visible on rate-limit errors, remove on other errors
-      if (err?.status !== 429) {
-        setMessages(prev => prev.filter(m => m !== userMessage));
-      }
+      // Any failure can happen AFTER the server processed the turn (a slow
+      // web-search/image turn whose response was lost, or a 500 during
+      // evaluation). Resync first in every case: if the authoritative reply
+      // already exists it renders and the turn is not lost.
+      const recovered = await resyncConversation();
+      if (recovered) return;
+
+      // The turn was not processed. Put the participant's text back in the
+      // composer and remove the optimistic bubble, so a retry never loses what
+      // they wrote (previously the textarea was cleared and the message was
+      // deleted on any non-429 error — real data loss).
+      setMessages(prev => prev.filter(m => m !== userMessage));
+      setUserInput(prev => (prev && prev.trim() ? prev : message));
+      const reason = err?.error || err?.message || '';
+      setError(reason ? `${reason} ${uiCopy.notSent}` : uiCopy.notSent);
+      setTimeout(() => inputRef.current?.focus(), 50);
     } finally {
       setLoading(false);
     }
   };
+
+  // Re-pull the conversation from /start. Returns true when the server already
+  // holds an assistant reply newer than what we have locally (i.e. the failed
+  // request actually landed), rendering it so the chat stays consistent.
+  const resyncConversation = async () => {
+    try {
+      const result = await api('/api/conversation/start', {
+        method: 'POST',
+        body: JSON.stringify({ userTestId: selectedTest.id })
+      });
+      const serverMessages = Array.isArray(result.messages) ? result.messages : [];
+      const lastServer = serverMessages[serverMessages.length - 1];
+      // Only treat as recovered if the server produced a fresh assistant reply
+      // (the answer to the message we just sent that failed in transit).
+      if (lastServer && lastServer.role === 'assistant' && serverMessages.length > messageIndexRef.current) {
+        const formatted = serverMessages.map((m) => ({
+          ...m,
+          timestamp: new Date(m.createdAt)
+        }));
+        setMessages(formatted);
+        messageIndexRef.current = formatted.length;
+        setTypingStates({
+          [formatted.length - 1]: { fullContent: lastServer.content || '', displayedChars: 0, done: false }
+        });
+        setError(null);
+        if (result.isCompleted) {
+          enterCompletedState(result);
+        }
+        return true;
+      }
+      return false;
+    } catch (resyncErr) {
+      console.error('Conversation resync failed:', resyncErr);
+      return false;
+    }
+  };
+
+  // Switch to the submitted/completion UI. Shared by the normal /message path
+  // and the network-error resync recovery so both finalize identically. When
+  // the backend auto-completed it already ran the evaluation synchronously and
+  // returned it, so finalize from that directly; only fall back to a standalone
+  // /complete call when completion is signalled without an evaluation payload.
+  const enterCompletedState = (result) => {
+    setTypingStates({});
+    setTestCompleted(true);
+    setShowCompletionBanner(true);
+    if (result.isCompleted && result.evaluation) {
+      finalizeReportFromEvaluation(result.evaluation);
+    } else {
+      completeTest();
+    }
+  };
+
+  // Persist the finished evaluation to localStorage and move the UI to the
+  // "submitted" state. Shared by the synchronous /message completion path and
+  // the standalone /complete call so both finalize identically.
+  function finalizeReportFromEvaluation(ev) {
+    if (ev) {
+      const reportPayload = {
+        percentage: ev.overallScore || 0,
+        summary: ev.summary || 'Assessment completed',
+        kpis: {
+          final: ev.overallScore || 0,
+          components: {
+            simplification: ev.simplification ?? 0,
+            originality: ev.originality ?? ev.creativity ?? 0,
+            feasibility: ev.feasibility ?? 0,
+            criticalThinking: ev.criticalThinking ?? 0,
+            proactivity: ev.proactivity ?? 0,
+            impact: ev.impact ?? 0
+          },
+          strengths: ev.strengths || [],
+          improvements: ev.improvements || [],
+          evaluationMetadata: {
+            confidence: ev.confidence ?? null
+          }
+        }
+      };
+      localStorage.setItem('lastReport', JSON.stringify(reportPayload));
+    }
+    setCompleting(false);
+    setReportReady(true);
+    // Refresh the aggregate CKPI and the assigned-tests list the moment a new
+    // report is available, so the dashboard donut / EXPLANATION text never lag
+    // behind the completed test.
+    fetchCKPIMetrics();
+    fetchAssignedTests();
+  }
 
   async function completeTest(retryCount = 0) {
     if (completing && retryCount === 0) return;
@@ -520,34 +672,26 @@ export default function TestFlowDynamic() {
         })
       });
 
-      // Save report data to localStorage for immediate access
-      if (result.evaluation) {
-        const ev = result.evaluation;
-        const reportPayload = {
-          percentage: ev.overallScore || 0,
-          summary: ev.summary || 'Assessment completed',
-          kpis: {
-            final: ev.overallScore || 0,
-            components: {
-              creativity: ev.creativity ?? 0,
-              feasibility: ev.feasibility ?? 0,
-              proactivity: ev.proactivity ?? 0
-            },
-            evaluationMetadata: {
-              confidence: ev.confidence ?? null
-            }
-          }
-        };
-        localStorage.setItem('lastReport', JSON.stringify(reportPayload));
-      }
-
-      setReportReady(true);
+      // Persist report and finalize UI (also clears the "completing" spinner).
+      finalizeReportFromEvaluation(result.evaluation);
       
     } catch (err) {
       console.error('Failed to complete test:', err);
       
       const errorMsg = err?.error || err?.message || '';
       const isConflict = err.status === 409 || errorMsg.includes('already being processed') || errorMsg.includes('already completed');
+
+      // The server refused because the closing question is not answered yet.
+      // Return to the conversation instead of leaving a dead-end "Generate
+      // Your Report" button on screen.
+      if (err?.code === 'COMPLETION_NOT_READY') {
+        setTestCompleted(false);
+        setReportReady(false);
+        setCompleting(false);
+        setError(errorMsg || 'This assessment is not ready to be completed yet.');
+        setTimeout(() => inputRef.current?.focus(), 50);
+        return;
+      }
 
       // If it's already completed or being processed, we can try to redirect anyway
       if (isConflict) {
@@ -647,14 +791,34 @@ export default function TestFlowDynamic() {
          `}</style>
         {/* Header */}
         <header className="flex items-center justify-between px-3 sm:px-4 lg:px-5 py-3 sm:py-4">
-          <div className={`text-[10px] sm:text-xs font-medium tracking-[0.3em] uppercase ${isLightTheme ? 'text-[#334155]' : 'text-gray-500'}`}>
-            {userName ? `${userName} DASHBOARD` : 'USER DASHBOARD'}
+          <div className="flex items-center gap-2 sm:gap-3">
+            <div className={`text-[10px] sm:text-xs font-medium tracking-[0.3em] uppercase ${isLightTheme ? 'text-[#334155]' : 'text-gray-500'}`}>
+              {userName ? `${userName} DASHBOARD` : 'USER DASHBOARD'}
+            </div>
+            {isPersonal && (
+              <button
+                onClick={() => navigate('/observatory')}
+                title="Observatory"
+                className="m-0 leading-none text-[10px] sm:text-xs font-medium tracking-[0.3em] text-[#22C58B] hover:text-emerald-700 transition-colors uppercase cursor-pointer"
+              >
+                {'>'} OBSERVATORY
+              </button>
+            )}
           </div>
           <div className="flex items-center gap-2 sm:gap-3">
             <button
               onClick={toggleTheme}
               className={`px-3 sm:px-4 py-1.5 text-[10px] sm:text-xs font-semibold rounded-md transition-colors uppercase tracking-wider ${isLightTheme ? 'bg-white text-[#0F172A] border border-emerald-700 hover:bg-[#ECEFF1]' : 'text-gray-300 bg-[#18181B] border border-[#2e2e36] hover:bg-[#202025]'}`}>
               <span className="hidden sm:inline">Theme:</span> {isLightTheme ? 'Dark' : 'Light'}
+            </button>
+            <button
+              onClick={() => { logout(); navigate('/login'); }}
+              title="Logout"
+              aria-label="Logout"
+              className={`px-3 sm:px-4 py-1.5 text-[10px] sm:text-xs font-semibold rounded-md transition-colors uppercase tracking-wider ${isLightTheme ? 'bg-white text-red-700 border border-red-500 hover:bg-red-50' : 'text-red-300 bg-[#18181B] border border-red-500/50 hover:bg-[#202025]'}`}
+            >
+              <span className="hidden sm:inline">Logout</span>
+              <span className="sm:hidden" aria-hidden>×</span>
             </button>
           </div>
         </header>
@@ -669,17 +833,22 @@ export default function TestFlowDynamic() {
                   const completed = allTests.filter(t => t.status === 'COMPLETED' && t.report);
                   const valid = completed.filter(t => t.report?.summary);
                   const latestReport = valid.length > 0 ? valid.reduce((a, b) => new Date(a.createdAt) > new Date(b.createdAt) ? a : b).report : null;
-                  const avgKpi = valid.length 
+                  // Canonical CKPI: prefer the server-computed authoritative value
+                  // so the donut, the template summary and the LLM globalSummary
+                  // always show the SAME number. Fall back to a local computation
+                  // only for cached/legacy payloads that predate overallScore.
+                  const localAvgKpi = valid.length
                     ? Math.round(valid.reduce((acc, t) => acc + (t.report?.kpis?.final ?? 0), 0) / valid.length)
                     : 0;
+                  const avgKpi = Number.isFinite(ckpiMetrics?.overallScore) ? ckpiMetrics.overallScore : localAvgKpi;
 
                   const metrics = [
-                    { label: 'Critical Thinking', value: Math.round(ckpiMetrics?.averages?.criticalThinking ?? 0) },
-                    { label: 'Originality', value: Math.round(ckpiMetrics?.averages?.originality ?? 0) },
-                    { label: 'Feasibility', value: Math.round(ckpiMetrics?.averages?.feasibility ?? 0) },
-                    { label: 'Proactivity', value: Math.round(ckpiMetrics?.averages?.proactivity ?? 0) },
-                    { label: 'Simplification', value: Math.round(ckpiMetrics?.averages?.simplification ?? 0) },
-                    { label: 'Impact', value: Math.round(ckpiMetrics?.averages?.impact ?? 0) },
+                    { label: ckpiMetrics?.labels?.criticalThinking || 'Critical Thinking', value: Math.round(ckpiMetrics?.averages?.criticalThinking ?? 0) },
+                    { label: ckpiMetrics?.labels?.creativity || 'Creativity', value: Math.round(ckpiMetrics?.averages?.originality ?? 0) },
+                    { label: ckpiMetrics?.labels?.feasibility || 'Feasibility', value: Math.round(ckpiMetrics?.averages?.feasibility ?? 0) },
+                    { label: ckpiMetrics?.labels?.proactivity || 'Proactivity', value: Math.round(ckpiMetrics?.averages?.proactivity ?? 0) },
+                    { label: ckpiMetrics?.labels?.simplification || 'Simplification', value: Math.round(ckpiMetrics?.averages?.simplification ?? 0) },
+                    { label: ckpiMetrics?.labels?.impact || 'Impact', value: Math.round(ckpiMetrics?.averages?.impact ?? 0) },
                   ].map(m => ({ ...m, value: Number.isFinite(m.value) ? m.value : 0 }));
 
                   const trendSeriesRaw = valid
@@ -796,12 +965,43 @@ export default function TestFlowDynamic() {
 
                       {/* Explanation (rightmost) */}
                       <div className="flex flex-col justify-start h-full pt-0.5 pl-4">
-                        <h3 className={`explanation-title text-[22px] sm:text-[26px] lg:text-[30px] font-medium italic mb-3 ${isLightTheme ? 'text-gray-900' : 'text-white'}`}>EXPLANATION</h3>
-                        <div className="explanation-scroll relative overflow-y-auto max-h-[180px] sm:max-h-[200px] lg:max-h-[220px] pr-1">
-                          <p className={`explanation-text text-[12px] sm:text-[13px] lg:text-[14px] leading-relaxed ${isLightTheme ? 'text-gray-900' : 'text-gray-400'}`}>
-                            {ckpiMetrics?.globalSummary || latestReport?.summary || (completed.length > 0 ? 'Evaluation completed.' : 'Complete your first assessment to see your evaluation.')}
-                          </p>
-                        </div>
+                        {(() => {
+                          // A single completed test must NEVER be labeled or phrased
+                          // as an "overall" summary. Show the test-specific paragraph
+                          // under a "TEST RESULT" heading with an explicit hint that
+                          // the aggregate insight requires more tests.
+                          const totalReports = Number.isFinite(ckpiMetrics?.totalReports)
+                            ? ckpiMetrics.totalReports
+                            : completed.length;
+                          const isSingleTest = totalReports === 1;
+
+                          if (isSingleTest) {
+                            return (
+                              <>
+                                <h3 className={`explanation-title text-[22px] sm:text-[26px] lg:text-[30px] font-medium italic mb-3 ${isLightTheme ? 'text-gray-900' : 'text-white'}`}>TEST RESULT</h3>
+                                <div className="explanation-scroll relative overflow-y-auto max-h-[180px] sm:max-h-[200px] lg:max-h-[220px] pr-1">
+                                  <p className={`explanation-text text-[12px] sm:text-[13px] lg:text-[14px] leading-relaxed ${isLightTheme ? 'text-gray-900' : 'text-gray-400'}`}>
+                                    {latestReport?.summary || 'Evaluation completed.'}
+                                  </p>
+                                  <p className={`mt-3 text-[11px] sm:text-[12px] lg:text-[13px] italic leading-relaxed ${isLightTheme ? 'text-gray-700' : 'text-gray-500'}`}>
+                                    You've completed one test. Complete more tests to see an overall summary.
+                                  </p>
+                                </div>
+                              </>
+                            );
+                          }
+
+                          return (
+                            <>
+                              <h3 className={`explanation-title text-[22px] sm:text-[26px] lg:text-[30px] font-medium italic mb-3 ${isLightTheme ? 'text-gray-900' : 'text-white'}`}>EXPLANATION</h3>
+                              <div className="explanation-scroll relative overflow-y-auto max-h-[180px] sm:max-h-[200px] lg:max-h-[220px] pr-1">
+                                <p className={`explanation-text text-[12px] sm:text-[13px] lg:text-[14px] leading-relaxed ${isLightTheme ? 'text-gray-900' : 'text-gray-400'}`}>
+                                  {ckpiMetrics?.globalSummary || ckpiMetrics?.summary || latestReport?.summary || (completed.length > 0 ? 'Evaluation completed.' : 'Complete your first assessment to see your evaluation.')}
+                                </p>
+                              </div>
+                            </>
+                          );
+                        })()}
                       </div>
                     </div>
                   );
@@ -938,6 +1138,16 @@ export default function TestFlowDynamic() {
                 <button onClick={() => setShowProblemsModal(false)} className={`text-lg leading-none ${isLightTheme ? 'text-gray-500 hover:text-black' : 'text-gray-400 hover:text-white'}`}>&times;</button>
               </div>
               <div className="p-6 max-h-[480px] overflow-y-auto space-y-3">
+                <input
+                  type="text"
+                  value={problemSearch}
+                  onChange={(e) => setProblemSearch(e.target.value)}
+                  placeholder="Search the Observatory..."
+                  className={`w-full min-h-[40px] border text-sm rounded-lg px-3 py-2 mb-2 transition-colors focus:outline-none focus:border-[#00d4aa] focus:ring-1 focus:ring-[#00d4aa] ${isLightTheme ? 'bg-white border-emerald-700 text-[#0F172A] placeholder-gray-400' : 'bg-[#0d1117] border-[#30363d] text-white placeholder-gray-600'}`}
+                />
+                {teamSearchLoading && (
+                  <p className={`text-[11px] text-center ${isLightTheme ? 'text-gray-400' : 'text-gray-500'}`}>Searching...</p>
+                )}
                 {teamProblems.length === 0 ? (
                   <p className={`text-xs text-center py-6 ${isLightTheme ? 'text-gray-500' : 'text-gray-400'}`}>No problems identified yet.</p>
                 ) : (
@@ -971,6 +1181,16 @@ export default function TestFlowDynamic() {
                 <button onClick={() => setShowSolutionsModal(false)} className={`text-lg leading-none ${isLightTheme ? 'text-gray-500 hover:text-black' : 'text-gray-400 hover:text-white'}`}>&times;</button>
               </div>
               <div className="p-6 max-h-[480px] overflow-y-auto space-y-3">
+                <input
+                  type="text"
+                  value={solutionSearch}
+                  onChange={(e) => setSolutionSearch(e.target.value)}
+                  placeholder="Search the Observatory..."
+                  className={`w-full min-h-[40px] border text-sm rounded-lg px-3 py-2 mb-2 transition-colors focus:outline-none focus:border-[#00d4aa] focus:ring-1 focus:ring-[#00d4aa] ${isLightTheme ? 'bg-white border-emerald-700 text-[#0F172A] placeholder-gray-400' : 'bg-[#0d1117] border-[#30363d] text-white placeholder-gray-600'}`}
+                />
+                {teamSearchLoading && (
+                  <p className={`text-[11px] text-center ${isLightTheme ? 'text-gray-400' : 'text-gray-500'}`}>Searching...</p>
+                )}
                 {teamSolutions.length === 0 ? (
                   <p className={`text-xs text-center py-6 ${isLightTheme ? 'text-gray-500' : 'text-gray-400'}`}>No solutions yet.</p>
                 ) : (
@@ -1132,27 +1352,29 @@ return (
           {starting && messages.length === 0 && (
             <div className="flex flex-col items-center justify-center py-16 gap-4">
               <div className="w-10 h-10 border-[3px] border-emerald-500 border-t-transparent rounded-full animate-spin"></div>
-              <p className={`text-sm font-medium tracking-wider ${isLightTheme ? 'text-gray-500' : 'text-gray-400'}`}>AI is preparing your assessment...</p>
+              <p className={`text-sm font-medium tracking-wider ${isLightTheme ? 'text-gray-500' : 'text-gray-400'}`}>{uiCopy.preparing}</p>
             </div>
           )}
 
           {messages.map((msg, index) => {
-            const isLastMessage = index === messages.length - 1;
-            const isLastAIResponse = isLastMessage && msg.role !== 'user' && testCompleted;
-            if (isLastAIResponse) return null;
-
             const typingState = typingStates[index];
+            // Defensive: message content coming from the backend is always a string,
+            // but never let a non-string reach .slice()/ReactMarkdown (that crash
+            // used to blank the whole chat). Coerce to a safe string.
+            const rawContent = typeof msg.content === 'string' ? msg.content : (msg.content == null ? '' : String(msg.content));
             const displayContent = typingState && !typingState.done && msg.role !== 'user'
-              ? msg.content.slice(0, typingState.displayedChars)
-              : msg.content;
+              ? rawContent.slice(0, typingState.displayedChars)
+              : rawContent;
 
             return (
-              <MessageBubble
-                key={index}
-                message={{ ...msg, content: displayContent }}
-                isFirst={index === 0 && !isCustom}
-                isLightTheme={isLightTheme}
-              />
+              <ChatErrorBoundary key={index}>
+                <MessageBubble
+                  message={{ ...msg, content: displayContent }}
+                  isFirst={index === 0 && !isCustom}
+                  isLightTheme={isLightTheme}
+                  conversationLang={conversationLang}
+                />
+              </ChatErrorBoundary>
             );
           })}
 
@@ -1161,11 +1383,24 @@ return (
               <div className="flex flex-col items-center gap-3">
                 <FaCheckCircle className={`w-8 h-8 ${isLightTheme ? 'text-emerald-700' : 'text-emerald-500'}`} />
                 <p className={`text-sm sm:text-base font-semibold ${isLightTheme ? 'text-[#0F172A]' : 'text-white'}`}>
-                  Your shorTest is complete.
+                  {uiCopy.completeTitle}
                 </p>
                 <p className={`text-xs ${isLightTheme ? 'text-gray-500' : 'text-gray-400'}`}>
-                  You can view report in your dashboard.
+                  {uiCopy.completeBody}
                 </p>
+              </div>
+            </div>
+          )}
+
+          {/* Long turns (web search, image, evaluation) can take 30-70s. Show
+              an explicit progress bubble so the chat never looks frozen. */}
+          {loading && !testCompleted && (
+            <div className="animate-fade-in">
+              <div className={`w-full rounded-xl border ${isLightTheme ? 'bg-white border-emerald-700' : 'bg-[#18181B] border-gray-600'}`}>
+                <div className="p-4 sm:p-5 flex items-center gap-3">
+                  <FaSpinner className={`w-4 h-4 animate-spin ${isLightTheme ? 'text-emerald-700' : 'text-emerald-400'}`} />
+                  <span className={`text-sm ${isLightTheme ? 'text-gray-600' : 'text-gray-300'}`}>{uiCopy.thinking}</span>
+                </div>
               </div>
             </div>
           )}
@@ -1188,7 +1423,7 @@ return (
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-4">
           {reportReady ? (
             <div className="flex flex-col items-center gap-2 py-2">
-              <p className={`text-[10px] uppercase tracking-wider ${isLightTheme ? 'text-gray-400' : 'text-gray-500'}`}>Assessment Submitted Successfully</p>
+              <p className={`text-[10px] uppercase tracking-wider ${isLightTheme ? 'text-gray-400' : 'text-gray-500'}`}>{uiCopy.submitted}</p>
             </div>
           ) : testCompleted ? (
             <div className="flex flex-col items-center gap-2 py-2">
@@ -1216,7 +1451,7 @@ return (
                     }
                   }}
                   onKeyPress={handleKeyPress}
-                  placeholder="Share your thoughts... (Press Enter to send, Shift+Enter for new line)"
+                  placeholder={uiCopy.placeholder}
                   disabled={loading}
                   className={`chat-input w-full min-h-[48px] max-h-[180px] p-3 pr-14 border rounded-xl resize-none focus:outline-none text-base sm:text-base leading-relaxed overflow-hidden ${isLightTheme ? 'bg-white border-emerald-700 text-[#0F172A] placeholder-gray-400 focus:border-[#22C58B] disabled:bg-gray-100 disabled:text-gray-400' : 'bg-[#18181B] border-emerald-500 text-white placeholder-gray-500 focus:border-emerald-500 disabled:bg-[#202025] disabled:text-gray-500'}`}
                   rows={1}
@@ -1287,12 +1522,182 @@ function SafeAIImage({ src, className }) {
   );
 }
 
-function MessageBubble({ message, isFirst, isLightTheme = false }) {
+/**
+ * Renders web_search tool output ({ answer, results:[{title,url,snippet}] }).
+ * Defensive: only string/array fields are ever rendered so a malformed payload
+ * can never be interpolated into JSX as a raw object.
+ */
+// Minimal conversation-language detector for the tool-source UI chrome only
+// (headers / "show sources" toggles). Falls back to English. Not used for
+// content, just labels, so a small stopword heuristic is enough.
+function detectUiLang(text) {
+  const s = String(text || '').toLowerCase();
+  if (/\b(perch[eé]|anche|questo|questa|sono|nella|dell|realt[eà]|puoi|qual [eè]|venerd|presentare|esistent[e]|adotter|evolver|misur)\b/.test(s)) return 'it';
+  if (/\b(quoi|vous|votre|pourquoi|comment|était|aujourd|g[eé]n[eé]rer|adopteriez|solution)\b/.test(s)) return 'fr';
+  if (/\b(qu[eé]|c[oó]mo|ser[ií]a|porque|soluci[oó]n|puedes|adoptar|evolucionar)\b/.test(s)) return 'es';
+  if (/\b(wie|warum|diese|w[uü]rden|annehmen|überarbeiten|l[oö]sungen|welche)\b/.test(s)) return 'de';
+  return 'en';
+}
+
+// Strip Tavily-style markdown noise (headers, tables, links, emphasis, bare
+// URLs) from a raw source snippet and truncate it to a short, readable preview.
+function cleanSnippet(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return '';
+  let s = raw;
+  s = s.replace(/!\[[^\]]*\]\([^)]*\)/g, '');
+  s = s.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+  s = s.replace(/^[#\s]*#{1,6}\s*/gm, '');
+  s = s.replace(/\|[^|\n]*\|/g, ' ');
+  s = s.replace(/[*_`>]+/g, '');
+  s = s.replace(/https?:\/\/\S+/g, '');
+  s = s.replace(/\s+/g, ' ').trim();
+  if (s.length > 200) s = s.slice(0, 200).replace(/\s+\S*$/, '') + '…';
+  return s;
+}
+
+const SOURCE_UI = {
+  // Neutral label: the same block renders BOTH web purposes (context evidence
+  // and existing solutions), so it must not claim the results are alternatives.
+  en: { search: 'Sources found', summary: 'Page content analysis', show: 'Show sources', hide: 'Hide sources', none: 'No content could be retrieved.' },
+  it: { search: 'Fonti trovate', summary: 'Analisi contenuto pagina', show: 'Mostra le fonti', hide: 'Nascondi le fonti', none: 'Nessun contenuto recuperato.' },
+  fr: { search: 'Sources trouvées', summary: 'Analyse du contenu', show: 'Afficher les sources', hide: 'Masquer les sources', none: 'Aucun contenu récupéré.' },
+  es: { search: 'Fuentes encontradas', summary: 'Análisis del contenido', show: 'Mostrar fuentes', hide: 'Ocultar fuentes', none: 'No se pudo obtener contenido.' },
+  de: { search: 'Gefundene Quellen', summary: 'Seiteninhaltsanalyse', show: 'Quellen anzeigen', hide: 'Quellen ausblenden', none: 'Kein Inhalt abrufbar.' }
+};
+
+// Composer / completion chrome, keyed by the conversation language. Keeping
+// this local means the test page speaks the same language as the assessment
+// without touching the rest of the app.
+const COMPOSER_UI = {
+  en: {
+    placeholder: 'Write your answer... (Enter to send, Shift+Enter for a new line)',
+    thinking: 'Thinking...',
+    completeTitle: 'Your shorTest is complete.',
+    completeBody: 'You can view the report in your dashboard.',
+    submitted: 'Assessment submitted successfully',
+    preparing: 'AI is preparing your assessment...',
+    notSent: 'Message not sent. Your text is still in the box, please send it again.'
+  },
+  it: {
+    placeholder: 'Scrivi la tua risposta... (Invio per inviare, Shift+Invio per andare a capo)',
+    thinking: 'Sto pensando...',
+    completeTitle: 'Il tuo shorTest è completato.',
+    completeBody: 'Puoi vedere il report nella tua dashboard.',
+    submitted: 'Valutazione inviata con successo',
+    preparing: "L'AI sta preparando la tua valutazione...",
+    notSent: 'Messaggio non inviato. Il testo è ancora nel campo: prova a inviarlo di nuovo.'
+  },
+  fr: {
+    placeholder: 'Écrivez votre réponse... (Entrée pour envoyer, Maj+Entrée pour une nouvelle ligne)',
+    thinking: 'Réflexion...',
+    completeTitle: 'Votre shorTest est terminé.',
+    completeBody: 'Vous pouvez consulter le rapport dans votre tableau de bord.',
+    submitted: 'Évaluation envoyée avec succès',
+    preparing: "L'IA prépare votre évaluation...",
+    notSent: "Message non envoyé. Votre texte est toujours dans le champ : veuillez l'envoyer à nouveau."
+  },
+  es: {
+    placeholder: 'Escribe tu respuesta... (Enter para enviar, Mayús+Enter para una nueva línea)',
+    thinking: 'Pensando...',
+    completeTitle: 'Tu shorTest ha finalizado.',
+    completeBody: 'Puedes ver el informe en tu panel.',
+    submitted: 'Evaluación enviada correctamente',
+    preparing: 'La IA está preparando tu evaluación...',
+    notSent: 'Mensaje no enviado. Tu texto sigue en el campo: vuelve a enviarlo.'
+  },
+  de: {
+    placeholder: 'Schreibe deine Antwort... (Enter zum Senden, Umschalt+Enter für eine neue Zeile)',
+    thinking: 'Denke nach...',
+    completeTitle: 'Dein shorTest ist abgeschlossen.',
+    completeBody: 'Du findest den Bericht in deinem Dashboard.',
+    submitted: 'Bewertung erfolgreich übermittelt',
+    preparing: 'Die KI bereitet deine Bewertung vor...',
+    notSent: 'Nachricht nicht gesendet. Dein Text steht noch im Feld: bitte erneut senden.'
+  }
+};
+
+function WebSearchBlock({ webSearch, isLightTheme = false, spacing = 'mt-4', lang = 'en' }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!webSearch) return null;
+  const results = Array.isArray(webSearch.results) ? webSearch.results : [];
+  const t = SOURCE_UI[lang] || SOURCE_UI.en;
+  return (
+    <div className={`${spacing} p-3 rounded-lg ${isLightTheme ? 'bg-gray-100' : 'bg-white/5'}`}>
+      <div className={`flex items-center gap-2 mb-2 font-bold text-xs uppercase ${isLightTheme ? 'text-[#0F172A]' : 'text-white'}`}>
+        <FaMagic className={`w-3 h-3 ${isLightTheme ? 'text-[#22C58B]' : 'text-emerald-400'}`} />
+        <span>{t.search}</span>
+      </div>
+      <div className="space-y-1">
+        {results.slice(0, 3).map((res, i) => (
+          <div key={i} className={`p-2 rounded ${isLightTheme ? 'bg-white' : 'bg-white/5'}`}>
+            <a href={res?.url} target="_blank" rel="noopener noreferrer" className={`block no-underline ${isLightTheme ? 'text-[#22C58B] hover:text-emerald-700' : 'text-emerald-400 hover:text-emerald-300'}`}>
+              <h4 className={`text-xs font-bold ${isLightTheme ? 'text-[#0F172A]' : 'text-white'}`}>{res?.title || res?.url}</h4>
+            </a>
+            {expanded && cleanSnippet(res?.snippet) && (
+              <p className={`mt-1 text-[11px] leading-snug ${isLightTheme ? 'text-gray-500' : 'text-gray-400'}`}>{cleanSnippet(res?.snippet)}</p>
+            )}
+          </div>
+        ))}
+      </div>
+      {results.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setExpanded(v => !v)}
+          className={`mt-2 inline-flex items-center gap-1 text-[11px] font-semibold ${isLightTheme ? 'text-[#22C58B]' : 'text-emerald-400'}`}
+        >
+          <FaChevronDown className={`w-3 h-3 transition-transform ${expanded ? 'rotate-180' : ''}`} />
+          {expanded ? t.hide : t.show}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Renders web_fetch tool output. safeWebFetch stores an OBJECT:
+ *   { title, excerpt, url } on success, or { error } on failure.
+ * The previous code interpolated the raw object into JSX, which threw
+ * "Objects are not valid as a React child" and blanked the whole chat (no
+ * error boundary existed). We now extract the fields and render only strings.
+ */
+function WebSummaryBlock({ webSummary, isLightTheme = false, spacing = 'mt-4', lang = 'en' }) {
+  if (!webSummary) return null;
+  const t = SOURCE_UI[lang] || SOURCE_UI.en;
+  const isObj = typeof webSummary === 'object';
+  const title = isObj && typeof webSummary.title === 'string' ? webSummary.title : null;
+  const excerpt = isObj
+    ? (typeof webSummary.excerpt === 'string' ? webSummary.excerpt : (typeof webSummary.error === 'string' ? webSummary.error : null))
+    : String(webSummary);
+  const url = isObj && typeof webSummary.url === 'string' ? webSummary.url : null;
+  const body = excerpt || t.none;
+  return (
+    <div className={`${spacing} p-3 rounded-lg ${isLightTheme ? 'bg-gray-100' : 'bg-white/5'}`}>
+      <div className={`flex items-center gap-2 mb-2 font-bold text-xs uppercase ${isLightTheme ? 'text-[#0F172A]' : 'text-white'}`}>
+        <FaClipboardCheck className={`w-3 h-3 ${isLightTheme ? 'text-[#22C58B]' : 'text-emerald-400'}`} />
+        <span>{t.summary}</span>
+      </div>
+      {title && <div className={`text-xs font-bold mb-1 ${isLightTheme ? 'text-[#0F172A]' : 'text-white'}`}>{title}</div>}
+      <div className={`text-sm leading-relaxed ${isLightTheme ? 'text-gray-600' : 'text-gray-300'}`}>{body}</div>
+      {url && (
+        <a href={url} target="_blank" rel="noopener noreferrer" className={`mt-2 inline-block text-xs no-underline ${isLightTheme ? 'text-[#22C58B] hover:text-emerald-700' : 'text-emerald-400 hover:text-emerald-300'}`}>
+          {url}
+        </a>
+      )}
+    </div>
+  );
+}
+
+function MessageBubble({ message, isFirst, isLightTheme = false, conversationLang = null }) {
   const isUser = message.role === 'user';
   const hasCharts = !!message.components?.chartSpecs?.length || !!message.components?.chartSpec;
   const hasImage = !!message.components?.imageUrl;
   const hasSearch = !!message.components?.webSearch;
   const hasWebSummary = !!message.components?.webSummary;
+  // Use the conversation language for the tool blocks. Detecting per message
+  // fell back to English for a source block whose text lacked the detector's
+  // keywords, so an Italian run rendered "SOURCES FOUND / Show sources"
+  // (UI run 2374). The conversation language is stable across turns.
+  const uiLang = conversationLang || detectUiLang(message?.content);
   
   // Normalize charts to array
   const charts = message.components?.chartSpecs || (message.components?.chartSpec ? [message.components.chartSpec] : []);
@@ -1325,46 +1730,19 @@ function MessageBubble({ message, isFirst, isLightTheme = false }) {
                 ))}
                 
                 {hasImage && (
-                  <div className="mb-4 rounded-lg overflow-hidden aspect-video">
-                    <SafeAIImage src={message.components.imageUrl} className="w-full h-full object-cover" />
-                  </div>
-                )}
-
-                {hasSearch && (
-                  <div className={`mb-4 p-3 rounded-lg ${isLightTheme ? 'bg-gray-100' : 'bg-white/5'}`}>
-                    <div className={`flex items-center gap-2 mb-2 font-bold text-xs uppercase ${isLightTheme ? 'text-[#0F172A]' : 'text-white'}`}>
-                      <FaMagic className={`w-3 h-3 ${isLightTheme ? 'text-[#22C58B]' : 'text-emerald-400'}`} />
-                      <span>Web Search Results</span>
-                    </div>
-                    {message.components.webSearch.answer && (
-                      <div className={`mb-3 text-sm italic ${isLightTheme ? 'text-gray-600' : 'text-gray-300'}`}>
-                        {message.components.webSearch.answer}
+                  <div className="mb-4 rounded-lg overflow-hidden bg-black/20">
+                    <SafeAIImage src={message.components.imageUrl} className="block w-full max-h-[520px] object-contain" />
+                    {message.components.imageLabel && (
+                      <div className={`px-3 py-2 text-xs font-medium ${isLightTheme ? 'bg-gray-100 text-gray-600' : 'bg-black/40 text-gray-300'}`}>
+                        {message.components.imageLabel}
                       </div>
                     )}
-                    <div className="space-y-2">
-                      {(message.components.webSearch.results || []).slice(0, 3).map((res, i) => (
-                        <div key={i} className={`p-2 rounded ${isLightTheme ? 'bg-white' : 'bg-white/5'}`}>
-                          <a href={res.url} target="_blank" rel="noopener noreferrer" className="block">
-                            <h4 className={`text-xs font-bold ${isLightTheme ? 'text-[#0F172A]' : 'text-white'}`}>{res.title}</h4>
-                            <p className={`text-[10px] ${isLightTheme ? 'text-gray-500' : 'text-gray-400'}`}>{res.snippet}</p>
-                          </a>
-                        </div>
-                      ))}
-                    </div>
                   </div>
                 )}
 
-                {hasWebSummary && (
-                  <div className={`p-3 rounded-lg ${isLightTheme ? 'bg-gray-100' : 'bg-white/5'}`}>
-                    <div className={`flex items-center gap-2 mb-2 font-bold text-xs uppercase ${isLightTheme ? 'text-[#0F172A]' : 'text-white'}`}>
-                      <FaClipboardCheck className={`w-3 h-3 ${isLightTheme ? 'text-[#22C58B]' : 'text-emerald-400'}`} />
-                      <span>Web Content Analysis</span>
-                    </div>
-                    <div className={`text-sm leading-relaxed ${isLightTheme ? 'text-gray-600' : 'text-gray-300'}`}>
-                      {message.components.webSummary}
-                    </div>
-                  </div>
-                )}
+                {hasSearch && <WebSearchBlock webSearch={message.components.webSearch} isLightTheme={isLightTheme} spacing="mb-4" lang={uiLang} />}
+
+                {hasWebSummary && <WebSummaryBlock webSummary={message.components.webSummary} isLightTheme={isLightTheme} spacing="mb-4" lang={uiLang} />}
               </div>
             )}
           </div>
@@ -1387,6 +1765,31 @@ function MessageBubble({ message, isFirst, isLightTheme = false }) {
             </p>
           ) : (
             <div className={`prose prose-sm max-w-none ${isLightTheme ? '' : 'prose-invert'}`}>
+                {/* Render tool visuals FIRST (search results, image, charts) so the
+                    model's closing choice/accept question — which lives in the text
+                    body below — always appears AFTER them, matching the required
+                    "results then question" and "image then Accept or revise?" flow. */}
+                {charts.map((spec, idx) => (
+                  <div key={`chart-reg-${idx}`} className={`mt-4 p-3 rounded-lg ${isLightTheme ? 'bg-gray-100' : 'bg-white/5'}`}>
+                    <ChartRenderer spec={spec} />
+                  </div>
+                ))}
+
+                {hasImage && (
+                  <div className="mt-4 rounded-lg overflow-hidden bg-black/20">
+                    <SafeAIImage src={message.components.imageUrl} className="block w-full max-h-[520px] object-contain" />
+                    {message.components.imageLabel && (
+                      <div className={`px-3 py-2 text-xs font-medium ${isLightTheme ? 'bg-gray-100 text-gray-600' : 'bg-black/40 text-gray-300'}`}>
+                        {message.components.imageLabel}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {hasSearch && <WebSearchBlock webSearch={message.components.webSearch} isLightTheme={isLightTheme} spacing="mt-4" lang={uiLang} />}
+
+                {hasWebSummary && <WebSummaryBlock webSummary={message.components.webSummary} isLightTheme={isLightTheme} spacing="mt-4" lang={uiLang} />}
+
                 <ReactMarkdown 
                   remarkPlugins={[remarkGfm]}
                   components={{
@@ -1413,59 +1816,6 @@ function MessageBubble({ message, isFirst, isLightTheme = false }) {
                 >
                   {message.content}
                 </ReactMarkdown>
-                
-                {charts.map((spec, idx) => (
-                  <div key={`chart-reg-${idx}`} className={`mt-4 p-3 rounded-lg ${isLightTheme ? 'bg-gray-100' : 'bg-white/5'}`}>
-                    <ChartRenderer spec={spec} />
-                  </div>
-                ))}
-                
-                {hasImage && (
-                  <div className="mt-4 rounded-lg overflow-hidden aspect-video">
-                    <SafeAIImage src={message.components.imageUrl} className="w-full h-full object-cover" />
-                  </div>
-                )}
-
-                {hasSearch && (
-                  <div className={`mt-4 p-3 rounded-lg ${isLightTheme ? 'bg-gray-100' : 'bg-white/5'}`}>
-                    <div className={`flex items-center gap-2 mb-2 font-bold text-xs uppercase ${isLightTheme ? 'text-[#0F172A]' : 'text-white'}`}>
-                      <FaMagic className={`w-3 h-3 ${isLightTheme ? 'text-[#22C58B]' : 'text-emerald-400'}`} />
-                      <span>Web Search Results</span>
-                    </div>
-                    {message.components.webSearch.answer && (
-                      <div className={`mb-3 text-sm italic ${isLightTheme ? 'text-gray-600' : 'text-gray-300'}`}>
-                        {message.components.webSearch.answer}
-                      </div>
-                    )}
-                    <div className="space-y-2">
-                      {(message.components.webSearch.results || []).slice(0, 3).map((res, i) => (
-                        <div key={i} className={`p-2 rounded ${isLightTheme ? 'bg-white' : 'bg-white/5'}`}>
-                          <a
-                            href={res.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className={`block no-underline ${isLightTheme ? 'text-[#22C58B] hover:text-emerald-700' : 'text-emerald-400 hover:text-emerald-300'}`}
-                          >
-                            <h4 className={`text-xs font-bold ${isLightTheme ? 'text-[#0F172A]' : 'text-white'}`}>{res.title}</h4>
-                            <p className={`text-[10px] ${isLightTheme ? 'text-gray-500' : 'text-gray-400'}`}>{res.snippet}</p>
-                          </a>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {hasWebSummary && (
-                  <div className={`mt-4 p-3 rounded-lg ${isLightTheme ? 'bg-gray-100' : 'bg-white/5'}`}>
-                    <div className={`flex items-center gap-2 mb-2 font-bold text-xs uppercase ${isLightTheme ? 'text-[#0F172A]' : 'text-white'}`}>
-                      <FaClipboardCheck className={`w-3 h-3 ${isLightTheme ? 'text-[#22C58B]' : 'text-emerald-400'}`} />
-                      <span>Web Content Analysis</span>
-                    </div>
-                    <div className={`text-sm leading-relaxed ${isLightTheme ? 'text-gray-600' : 'text-gray-300'}`}>
-                      {message.components.webSummary}
-                    </div>
-                  </div>
-                )}
               </div>
             )}
           </div>

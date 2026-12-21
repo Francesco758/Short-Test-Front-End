@@ -16,16 +16,54 @@ function fullUrl(path) {
   return `${normalizedBase}${normalizedPath}`;
 }
 
+// A request that never reached the server (offline, DNS/TLS failure, connection
+// reset, CORS) rejects with a bare browser TypeError whose message is exactly
+// "Failed to fetch" — this used to leak verbatim into the chat, cutting a reply
+// "mid-sentence with Failed to fetch" from the participant's point of view.
+// Tag such failures so callers can resync/retry with a friendly message instead.
+export function isNetworkError(err) {
+  if (!err) return false;
+  if (err.network === true) return true;
+  const msg = String(err?.message || err?.error || '').toLowerCase();
+  return msg.includes('failed to fetch') || msg.includes('networkerror') || msg.includes('load failed');
+}
+
+// A super admin who used "Login As" on the admin Companies page keeps the target
+// company id in localStorage. Send it so the backend scopes company endpoints to
+// that company. Sent only for super admins (the backend ignores it otherwise).
+function impersonationHeaders() {
+  try {
+    const imp = localStorage.getItem('impersonatedCompanyId');
+    if (!imp) return {};
+    const role = ((localStorage.getItem('userRole') || '').toUpperCase()) ||
+      ((JSON.parse(localStorage.getItem('user') || '{}')?.role) || '').toUpperCase();
+    if (role === 'SUPER_ADMIN') return { 'X-Impersonated-Company': imp };
+  } catch { /* ignore */ }
+  return {};
+}
+
 // Core API function
 export async function api(path, opts = {}) {
   const token = localStorage.getItem('token');
-  const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+  const headers = { 'Content-Type': 'application/json', ...impersonationHeaders(), ...(opts.headers || {}) };
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
   const url = fullUrl(path);
   console.log('🔄 API Request:', url, opts.method || 'GET');
 
-  const response = await fetch(url, { ...opts, headers });
+  let response;
+  try {
+    response = await fetch(url, { ...opts, headers });
+  } catch {
+    // Transport-level failure: the request never completed. Flag it as retryable
+    // so stateful callers (e.g. conversation turns) can recover gracefully.
+    throw {
+      error: 'Network connection failed. Please check your connection and try again.',
+      network: true,
+      retryable: true,
+      status: 0
+    };
+  }
 
   if (response.status === 204) return null;
 
@@ -59,7 +97,7 @@ export async function api(path, opts = {}) {
  */
 export async function apiStream(path, { body, signal, onEvent } = {}) {
   const token = localStorage.getItem('token');
-  const headers = { 'Content-Type': 'application/json' };
+  const headers = { 'Content-Type': 'application/json', ...impersonationHeaders() };
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
   const url = fullUrl(path);

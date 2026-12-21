@@ -850,7 +850,7 @@ export default function CompanyDashboard({ companyId }) {
                         <button
                           onClick={() => {
                             localStorage.removeItem('impersonatedCompanyId');
-                            window.location.reload();
+                            navigate('/dashboard/companies');
                           }}
                           className="ml-1 text-violet-300 hover:text-white underline cursor-pointer"
                         >
@@ -931,9 +931,9 @@ export default function CompanyDashboard({ companyId }) {
 
                     <div className="flex-1 min-w-0 flex flex-col justify-center pr-2">
                       <div className="space-y-3">
-                        <MetricBar label="critical thinking" value={Math.round(ckpiMetrics.averages?.criticalThinking ?? 0)} />
-                        <MetricBar label="creativity" value={Math.round(ckpiMetrics.averages?.originality ?? 0)} />
-                        <MetricBar label="feasibility" value={Math.round(ckpiMetrics.averages?.feasibility ?? 0)} />
+                        <MetricBar label="Critical Thinking" value={Math.round(ckpiMetrics.averages?.criticalThinking ?? 0)} />
+                        <MetricBar label="Creativity" value={Math.round(ckpiMetrics.averages?.originality ?? 0)} />
+                        <MetricBar label="Feasibility" value={Math.round(ckpiMetrics.averages?.feasibility ?? 0)} />
                       </div>
                     </div>
                   </div>
@@ -1390,7 +1390,7 @@ export default function CompanyDashboard({ companyId }) {
             <div className={`px-8 py-6 border-b ${isLightTheme ? 'border-emerald-200' : 'border-[#2e2e36]'} flex items-start justify-between`}>
               <div>
                 <h3 className={`text-2xl font-bold ${isLightTheme ? 'text-gray-900' : 'text-white'}`}>Emerging Problems</h3>
-                <p className={`text-sm ${isLightTheme ? 'text-gray-500' : 'text-gray-500'} mt-1`}>Problems grouped by category, sorted by recency</p>
+                <p className={`text-sm ${isLightTheme ? 'text-gray-500' : 'text-gray-500'} mt-1`}>{`${problemSolutionData.totalProblemCount ?? 0} reports across ${problemSolutionData.problemCategoryCount ?? (problemSolutionData.problemCategories || []).length ?? 0} categories \u2014 grouped by category, sorted by recency`}</p>
               </div>
               <button
                 onClick={() => setShowEmergingProblems(false)}
@@ -1461,7 +1461,7 @@ export default function CompanyDashboard({ companyId }) {
             <div className={`px-8 py-6 border-b ${isLightTheme ? 'border-emerald-200' : 'border-[#2e2e36]'} flex items-start justify-between`}>
               <div>
                 <h3 className={`text-2xl font-bold ${isLightTheme ? 'text-gray-900' : 'text-white'}`}>Top Solutions</h3>
-                <p className={`text-sm ${isLightTheme ? 'text-gray-500' : 'text-gray-500'} mt-1`}>Solutions grouped by category, sorted by recency</p>
+                <p className={`text-sm ${isLightTheme ? 'text-gray-500' : 'text-gray-500'} mt-1`}>{`${problemSolutionData.totalSolutionCount ?? 0} reports across ${problemSolutionData.solutionCategoryCount ?? (problemSolutionData.solutionCategories || []).length ?? 0} categories \u2014 grouped by category, sorted by recency`}</p>
               </div>
               <button
                 onClick={() => setShowAllSolutions(false)}

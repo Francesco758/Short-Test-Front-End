@@ -9,6 +9,7 @@ import Report from "./pages/Report";
 import Register from "./pages/Register";
 import CompanyPage from "./components/manager";
 import ObservatoryPage from "./pages/manager/Observatory";
+import PersonalObservatory from "./pages/user/PersonalObservatory";
 
 // Admin Layout and Pages
 import AdminLayout from "./components/layout/AdminLayout";
@@ -46,6 +47,15 @@ function UserProtected({ children }) {
   return children;
 }
 
+function PersonalProtected({ children }) {
+  const token = getToken();
+  const user = getCurrentUser();
+  const role = (user?.role || "").toString().toUpperCase();
+  const isPersonal = !!user?.personal;
+  if (!token || role !== "USER" || !isPersonal) return <Navigate to="/test" replace />;
+  return children;
+}
+
 export default function Router() {
   return (
     <BrowserRouter>
@@ -57,6 +67,9 @@ export default function Router() {
         {/* USER routes - all authenticated users can access */}
         <Route path="/test" element={<UserProtected><TestFlowDynamic /></UserProtected>} />
         <Route path="/report" element={<UserProtected><Report /></UserProtected>} />
+
+        {/* Personal (individual) global Observatory */}
+        <Route path="/observatory" element={<PersonalProtected><PersonalObservatory /></PersonalProtected>} />
 
         {/* SUPER_ADMIN routes with nested layout */}
         <Route

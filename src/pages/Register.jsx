@@ -9,7 +9,8 @@ const organizationTypes = [
   { value: 'COMPANY', label: 'Company' },
   { value: 'TEAM', label: 'Team' },
   { value: 'UNIVERSITY', label: 'University' },
-  { value: 'CLASSROOM', label: 'Classroom' }
+  { value: 'CLASSROOM', label: 'Classroom' },
+  { value: 'PERSONAL', label: 'Personal' }
 ];
 
 const organizationSizes = [
@@ -51,6 +52,7 @@ export default function Register() {
   const { login } = useContext(AuthContext);
   const navigate = useNavigate();
   const isLightTheme = theme === 'light';
+  const isPersonal = formData.organizationType === 'PERSONAL';
 
   const [countrySearch, setCountrySearch] = useState('');
   const [countryOpen, setCountryOpen] = useState(false);
@@ -102,14 +104,20 @@ export default function Register() {
       return;
     }
 
+    if (isPersonal && !formData.name.trim()) {
+      setError('Please enter your full name');
+      setLoading(false);
+      return;
+    }
+
     try {
       const payload = {
         name: formData.name.trim(),
         email: formData.email.trim(),
         password: formData.password,
-        companyName: formData.companyName.trim(),
+        companyName: isPersonal ? '' : formData.companyName.trim(),
         organizationType: formData.organizationType,
-        organizationSize: formData.organizationSize || null,
+        organizationSize: isPersonal ? null : (formData.organizationSize || null),
         country: formData.country || null
       };
 
@@ -120,7 +128,7 @@ export default function Register() {
 
       saveAuth({ token: data.token, user: data.user });
       login({ token: data.token, user: data.user });
-      navigate('/company');
+      navigate(isPersonal ? '/test' : '/company');
     } catch (err) {
       setError(err?.error || err?.message || 'Registration failed. Please try again.');
     } finally {
@@ -157,10 +165,10 @@ export default function Register() {
           <div className={`border rounded-xl p-4 sm:p-6 md:p-8 lg:p-10 ${isLightTheme ? 'bg-white border-emerald-700' : 'bg-[#161b22] border-gray-800'}`}>
             {/* Title */}
             <h1 className={`text-xl sm:text-2xl md:text-3xl lg:text-4xl font-bold mb-2 sm:mb-3 ${isLightTheme ? 'text-[#0F172A]' : 'text-white'}`}>
-              Create Organization Profile
+              Create Profile
             </h1>
             <p className={`text-xs sm:text-sm mb-6 sm:mb-8 ${isLightTheme ? 'text-gray-500' : 'text-gray-400'}`}>
-              Complete all fields.
+              {isPersonal ? 'Just the essentials — no organization needed.' : 'Complete all fields.'}
             </p>
 
             {/* Error */}
@@ -174,7 +182,7 @@ export default function Register() {
               {/* Organization Type */}
               <div className="mb-4 sm:mb-6">
                 <label className={`block text-xs sm:text-sm mb-2 ${isLightTheme ? 'text-gray-600' : 'text-gray-400'}`}>
-                  Organization type
+                  Profile type
                 </label>
                 <div className="relative">
                   <select
@@ -194,7 +202,8 @@ export default function Register() {
                 </div>
               </div>
 
-              {/* Organization Size */}
+              {/* Organization Size (hidden for Personal) */}
+              {!isPersonal && (
               <div className="mb-4 sm:mb-6">
                 <label className={`block text-xs sm:text-sm mb-2 ${isLightTheme ? 'text-gray-600' : 'text-gray-400'}`}>
                   Organization size
@@ -217,8 +226,10 @@ export default function Register() {
                   <FaChevronDown className={`absolute right-3 sm:right-4 top-1/2 -translate-y-1/2 pointer-events-none w-4 h-4 ${isLightTheme ? 'text-gray-400' : 'text-gray-500'}`} />
                 </div>
               </div>
+              )}
 
-              {/* Country (searchable) */}
+              {/* Country (searchable, hidden for Personal) */}
+              {!isPersonal && (
               <div className="mb-4 sm:mb-6 relative" ref={countryRef}>
                 <label className={`block text-xs sm:text-sm mb-2 ${isLightTheme ? 'text-gray-600' : 'text-gray-400'}`}>
                   Country
@@ -276,10 +287,12 @@ export default function Register() {
                   </div>
                 )}
               </div>
+              )}
 
               {/* Form Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 mb-4 sm:mb-6">
-                {/* Organization Name */}
+                {/* Organization Name (hidden for Personal) */}
+                {!isPersonal && (
                 <div>
                   <label className={`block text-xs sm:text-sm mb-2 ${isLightTheme ? 'text-gray-600' : 'text-gray-400'}`}>
                     Organization name
@@ -294,11 +307,12 @@ export default function Register() {
                     className={`w-full min-h-[44px] border text-sm rounded-lg px-3 sm:px-4 py-2.5 sm:py-3 transition-colors focus:outline-none focus:border-[#00d4aa] focus:ring-1 focus:ring-[#00d4aa] ${isLightTheme ? 'bg-white border-emerald-700 text-[#0F172A] placeholder-gray-400' : 'bg-[#0d1117] border-[#30363d] text-white placeholder-gray-600'}`}
                   />
                 </div>
+                )}
 
                 {/* Manager Full Name */}
                 <div>
                   <label className={`block text-xs sm:text-sm mb-2 ${isLightTheme ? 'text-gray-600' : 'text-gray-400'}`}>
-                    Manager full name
+                    {isPersonal ? 'Full name' : 'Manager full name'}
                   </label>
                   <input
                     type="text"
@@ -321,7 +335,7 @@ export default function Register() {
                     name="email"
                     value={formData.email}
                     onChange={handleChange}
-                    placeholder="you@organization.com"
+                    placeholder={isPersonal ? 'you@example.com' : 'you@organization.com'}
                     disabled={loading}
                     className={`w-full min-h-[44px] border text-sm rounded-lg px-3 sm:px-4 py-2.5 sm:py-3 transition-colors focus:outline-none focus:border-[#00d4aa] focus:ring-1 focus:ring-[#00d4aa] ${isLightTheme ? 'bg-white border-emerald-700 text-[#0F172A] placeholder-gray-400' : 'bg-[#0d1117] border-[#30363d] text-white placeholder-gray-600'}`}
                   />
